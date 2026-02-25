@@ -294,8 +294,8 @@ export const translations: Translations = {
     ru: "Повторить",
   },
   poweredByAI: {
-    kk: "Groq AI арқылы талдау",
-    ru: "Анализ через Groq AI",
+    kk: "Gemini AI арқылы талдау",
+    ru: "Анализ через Gemini AI",
   },
 
   // Navigation

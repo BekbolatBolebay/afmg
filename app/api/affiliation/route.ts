@@ -1,10 +1,7 @@
 import { generateText, Output } from "ai"
-import { createGroq } from "@ai-sdk/groq"
+import { google } from "@ai-sdk/google"
 import { z } from "zod"
-
-const groq = createGroq({
-  apiKey: process.env.GROQ_API_KEY,
-})
+import { searchGoogle } from "@/lib/search"
 
 const affiliationSchema = z.object({
   found: z.boolean().describe("Whether affiliation/connection was found between the two entities"),
@@ -30,12 +27,18 @@ export async function POST(req: Request) {
       return Response.json({ error: "Customer and executor are required" }, { status: 400 })
     }
 
+    // 1. Search for connections
+    const searchQuery = `${customer} ${executor} байланыс аффилирленгендік Қазақстан`
+    const searchResults = await searchGoogle(searchQuery)
+    const searchContext = searchResults.map(r => `Title: ${r.title}\nSnippet: ${r.snippet}`).join("\n\n")
+
     const langInstruction = language === "kk"
       ? "Жауапты қазақ тілінде бер. Адам аттарын, компания атауларын қазақ тілінде жаз."
       : "Отвечай на русском языке. Имена людей и названия компаний пиши на русском."
 
+    // 2. Analyze with Gemini
     const result = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
+      model: google("gemini-2.5-flash-lite"),
       output: Output.object({ schema: affiliationSchema }),
       prompt: `${langInstruction}
 
@@ -44,14 +47,16 @@ export async function POST(req: Request) {
 Заказчик: "${customer}"
 Исполнитель: "${executor}"
 
-Используя свои знания о казахстанских компаниях, проведи анализ:
-1. Проверь совпадение или связь между учредителями, директорами, бенефициарами
+Ниже приведены результаты поиска в Google по этим компаниям:
+${searchContext}
+
+Используя предоставленные данные и свои знания о казахстанских компаниях, проведи анализ:
+1. Проверь совпадение или связь между учредителями, директорами, бенефициарами.
 2. Проверь возможные связи через общие учебные заведения (КазНУ, КБТУ, Назарбаев Университет и др.)
-3. Проверь связи через совместную работу в прошлом
-4. Оцени уровень риска аффилиации (high/medium/low)
+3. Проверь связи через совместную работу в прошлом.
+4. Оцени уровень риска аффилиации (high/medium/low).
 
-Если ты точно знаешь информацию о данных компаниях — используй её. Если не знаешь, проведи аналитическую оценку на основе названий, профилей деятельности и типичных схем в госзакупках РК.
-
+Если в результатах поиска есть информация о директорах или общих проектах — обязательно используй её.
 Будь объективным. Если связь не обнаружена — укажи found: false и risk: low.`,
     })
 

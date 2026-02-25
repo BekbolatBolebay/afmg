@@ -187,7 +187,7 @@ export default function DashboardPage() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground">{t("aiModel")}:</span>
-              <span className="font-mono text-xs font-medium text-foreground">Llama 3.3 70B</span>
+              <span className="font-mono text-xs font-medium text-foreground">Gemini 2.5 Flash Lite</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground">{t("version")}:</span>

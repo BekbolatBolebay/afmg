@@ -1,10 +1,7 @@
 import { generateText, Output } from "ai"
-import { createGroq } from "@ai-sdk/groq"
+import { google } from "@ai-sdk/google"
 import { z } from "zod"
-
-const groq = createGroq({
-  apiKey: process.env.GROQ_API_KEY,
-})
+import { searchGoogle } from "@/lib/search"
 
 const priceGuardianSchema = z.object({
   marketPrice: z.number().describe("Average market price in tenge (KZT)"),
@@ -26,12 +23,18 @@ export async function POST(req: Request) {
       return Response.json({ error: "Product name and tender price are required" }, { status: 400 })
     }
 
+    // 1. Search for real-time prices
+    const searchQuery = `${product} бағасы Каспий Мечта Сулпак Технодом Қазақстан`
+    const searchResults = await searchGoogle(searchQuery)
+    const searchContext = searchResults.map(r => `Title: ${r.title}\nSnippet: ${r.snippet}`).join("\n\n")
+
     const langInstruction = language === "kk"
       ? "Жауапты қазақ тілінде бер."
       : "Отвечай на русском языке."
 
+    // 2. Analyze with Gemini
     const result = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
+      model: google("gemini-2.5-flash-lite"),
       output: Output.object({ schema: priceGuardianSchema }),
       prompt: `${langInstruction}
 
@@ -40,17 +43,18 @@ export async function POST(req: Request) {
 Товар: "${product}"
 Тендерная цена: ${tenderPrice} тенге
 
-Используя свои знания о ценах на казахстанском рынке, проведи анализ:
-1. Определи актуальную рыночную цену данного товара в Казахстане
-2. Укажи цены на популярных маркетплейсах: Kaspi.kz, Mechta.kz, Sulpak.kz, Technodom.kz, Wildberries.kz (только те, где этот товар реально продаётся)
+Ниже приведены результаты поиска в Google по ценам на этот товар:
+${searchContext}
+
+Используя предоставленные данные, проведи анализ:
+1. Определи актуальную рыночную цену данного товара в Казахстане на основе результатов поиска.
+2. Сформируй список цен на популярных маркетплейсах (Kaspi.kz, Mechta.kz, Sulpak.kz, Technodom.kz, Wildberries.kz) на основе найденных данных.
 3. Рассчитай процент завышения: ((тендерная цена - рыночная цена) / рыночная цена * 100). Если тендерная цена <= рыночной, то 0.
 4. Рассчитай сумму экономии: тендерная цена - рыночная цена. Если <= 0, то 0.
 
 Тендерная цена в поле tenderPrice должна быть ровно ${tenderPrice}.
-marketPrice — средневзвешенная цена по источникам.
-Укажи 3-5 источников с ценами в тенге.
-
-Будь максимально точным с ценами. Используй свои знания о реальных ценах в Казахстане.`,
+marketPrice — средневзвешенная цена по найденным источникам.
+Укажи 3-5 источников с реальными ценами из поиска. Если цена в поиске указана явно, используй её.`,
     })
 
     if (result.output) {

@@ -1,10 +1,7 @@
 import { generateText, Output } from "ai"
-import { createGroq } from "@ai-sdk/groq"
+import { google } from "@ai-sdk/google"
 import { z } from "zod"
-
-const groq = createGroq({
-  apiKey: process.env.GROQ_API_KEY,
-})
+import { searchGoogle } from "@/lib/search"
 
 const shellDetectorSchema = z.object({
   score: z.number().min(0).max(100).describe("Reliability score from 0 (shell company) to 100 (fully legitimate)"),
@@ -27,12 +24,18 @@ export async function POST(req: Request) {
       return Response.json({ error: "Company name is required" }, { status: 400 })
     }
 
+    // 1. Search for company details
+    const searchQuery = `${company} БСН БИН мекенжай салық төлеуші Қазақстан`
+    const searchResults = await searchGoogle(searchQuery)
+    const searchContext = searchResults.map(r => `Title: ${r.title}\nSnippet: ${r.snippet}`).join("\n\n")
+
     const langInstruction = language === "kk"
       ? "Жауапты қазақ тілінде бер. Мекенжайларды, домендерді қазақ тілінде жаз."
       : "Отвечай на русском языке. Адреса и домены пиши на русском."
 
+    // 2. Analyze with Gemini
     const result = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
+      model: google("gemini-2.5-flash-lite"),
       output: Output.object({ schema: shellDetectorSchema }),
       prompt: `${langInstruction}
 
@@ -40,20 +43,21 @@ export async function POST(req: Request) {
 
 Компания: "${company}"
 
-Используя свои знания, проведи проверку:
-1. Массовая регистрация по адресу — оцени, сколько компаний может быть зарегистрировано по адресу этой компании. Типичные «массовые» адреса в Алматы, Астане имеют 50-200+ компаний.
-2. Наличие и возраст домена/сайта компании. Фирмы-однодневки часто не имеют сайта или он создан недавно.
+Ниже приведены результаты поиска в Google по этой компании:
+${searchContext}
+
+Используя предоставленные данные и свои знания, проведи проверку:
+1. Массовая регистрация по адресу — оцени, сколько компаний может быть зарегистрировано по адресу этой компании.
+2. Наличие и возраст домена/сайта компании.
 3. Налоговая история — как давно компания ведёт деятельность и сдаёт отчётность. Менее 1 года — тревожный знак.
 4. Общая оценка надёжности от 0 до 100.
-
-Если ты знаешь реальную информацию о компании — используй её. Если нет — дай обоснованную оценку на основе названия, типа деятельности и типичных паттернов.
 
 Критерии статуса:
 - 0-39: "dangerous" (фирма-однодневка)
 - 40-69: "suspicious" (подозрительная)  
 - 70-100: "reliable" (надёжная)
 
-Будь объективным и обоснованным.`,
+Будь объективным и обоснованным. Обязательно учитывай найденные в поиске БИН, новости или отзывы о компании.`,
     })
 
     if (result.output) {
